@@ -749,6 +749,39 @@ test_zero_odd (void)
   mpfr_clear (res);
 }
 
+/* this bug was found by Laurent Thery using AI. with x = 1/sqrt(3) rounded
+   to 129 bits (a root approximation of P_2), the subtraction
+     first_term - second_term
+   in the Bonnet recurrence cancels exactly to 0 at the working precision,
+   and MPFR_GET_EXP was called on a zero. This produces an assertion failure
+   in get_exp.c (with --enable-assert flag enabled) */
+static void
+bug20261211 (void)
+{
+  mpfr_t x, y, z;
+
+  mpfr_init2 (x, 129);
+  mpfr_init2 (y, 7);
+  mpfr_init2 (z, 7);
+
+  mpfr_set_ui (x, 3, MPFR_RNDN);
+  mpfr_rec_sqrt (x, x, MPFR_RNDN);
+  /* x = 0x9.3cd3a2c8198e2690c7c0f257d92be83p-4,
+     P_2(x) = -0x1.5d97d0d2c0d6778a3216af45233ed728p-132 */
+  mpfr_legendre (y, 2, x, MPFR_RNDZ);
+  mpfr_set_str (z, "-0x1.5cp-132", 0, MPFR_RNDN);
+  if (!mpfr_equal_p (y, z))
+    {
+      printf ("Error in bug20261211\n");
+      DUMP_NUMBERS (z, y);
+      exit (1);
+    }
+
+  mpfr_clear (x);
+  mpfr_clear (y);
+  mpfr_clear (z);
+}
+
 /* Wrapper for tgeneric_ui.c, which calls TEST_FUNCTION(y, x, u, rnd),
    but mpfr_legendre has the integer argument before x.
    We also need to bound n because:
@@ -846,6 +879,8 @@ main (void)
   bug20251001 ();
 
   bug20260205 ();
+
+  bug20261211 ();
 
 #ifndef MPFR_USE_MINI_GMP
   test_exact_dyadic ();
