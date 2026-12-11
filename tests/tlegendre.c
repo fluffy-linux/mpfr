@@ -749,12 +749,12 @@ test_zero_odd (void)
   mpfr_clear (res);
 }
 
-/* this bug was found by Laurent Thery using AI. with x = 1/sqrt(3) rounded
-   to 129 bits (a root approximation of P_2), the subtraction
+/* this bug was found by Laurent Thery using AI. with x = 1/sqrt(3) rounded to
+   129 bits (a root approximation of P_2), the subtraction
      first_term - second_term
-   in the Bonnet recurrence cancels exactly to 0 at the working precision,
-   and MPFR_GET_EXP was called on a zero. This produces an assertion failure
-   in get_exp.c (with --enable-assert flag enabled) */
+   in the Bonnet recurrence cancels exactly to 0 at the working precision, and
+   MPFR_GET_EXP was called on 0. This produces an assertion failure in get_exp.c
+   (with --enable-assert flag enabled) */
 static void
 bug20261211 (void)
 {
