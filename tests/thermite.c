@@ -678,6 +678,40 @@ bug20261206 (void)
   mpfr_clear (z);
 }
 
+/* this bug was found by Laurent Thery using AI. with x = 1/sqrt(2) rounded to
+   139 bits (a root approximation of H_2 = 4x^2 - 2), the subtraction
+     first_term - second_term
+   in the recurrence cancels exactly to 0 at the working precision (the square
+   of 2x rounded to 115 bits rounds to 2), and MPFR_GET_EXP was called on 0.
+   This produces an assertion failure in get_exp.c (with --enable-assert flag
+   enabled) */
+static void
+bug20261212 (void)
+{
+  mpfr_t x, y, z;
+
+  mpfr_init2 (x, 139);
+  mpfr_init2 (y, 90);
+  mpfr_init2 (z, 90);
+
+  mpfr_set_ui (x, 2, MPFR_RNDN);
+  mpfr_rec_sqrt (x, x, MPFR_RNDN);
+  /* x = 0x1.6a09e667f3bcc908b2fb1366ea957d3e3acp-1,
+     H_2(x) = -0x1.5bf6003c35596aee6483bf8f8b1ffff611cp-138 */
+  mpfr_hermite (y, 2, x, MPFR_RNDN);
+  mpfr_set_str (z, "-0x1.5bf6003c35596aee6483bf8p-138", 0, MPFR_RNDN);
+  if (!mpfr_equal_p (y, z))
+    {
+      printf ("Error in bug20261212\n");
+      DUMP_NUMBERS (z, y);
+      exit (1);
+    }
+
+  mpfr_clear (x);
+  mpfr_clear (y);
+  mpfr_clear (z);
+}
+
 int
 main (void)
 {
@@ -685,6 +719,9 @@ main (void)
 
   /* bug found by Laurent Thery using AI */
   bug20261206 ();
+
+  /* bug found by Laurent Thery using AI */
+  bug20261212 ();
 
   /* for singular input (+/-Inf or NaN), mpfr_hermite should always set res
      to NaN and return 0 */
