@@ -349,7 +349,7 @@ mpfr_legendre (mpfr_ptr res, long n, mpfr_srcptr x, mpfr_rnd_t rnd_mode)
          we get the relative error is bounded by:
          2^(a_i - (EXP(p1) - realprec - 1)) */
       err_exp = ERR_EXP (p1, realprec, 0);
-      lost_bits = a_i - (err_exp - realprec);
+      lost_bits = a_i - err_exp;
 
       /* if inex=0, then all the computation was exact, thus p1 is exactly
          P_n(x), otherwise we call MPFR_CAN_ROUND() to check if we can deduce
