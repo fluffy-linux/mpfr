@@ -28,6 +28,14 @@ If not, see <https://www.gnu.org/licenses/>. */
 /* extra bits used as a threshold by the small-|x| asymptotic branch */
 #define MPFR_HERMITE_SMALL_X_GUARD 64
 
+/* exponent of the bound on the rounding error of an operation whose result is
+   n, computed with a working precision of p bits: the error is bounded by
+   2^(EXP(n)-p-c). If n is zero, MPFR_GET_EXP (n) fails with assertions (it
+   would give MPFR_EXP_ZERO otherwise) */
+#define ERR_EXP(n,p,c) (MPFR_IS_ZERO (n) \
+                        ? MPFR_EXP_MIN \
+                        : MPFR_GET_EXP (n) - (p) - (c))
+
 static int
 asymptotic_small_x (mpfr_ptr res, long n, mpfr_srcptr x, mpfr_rnd_t rnd_mode,
                     mpfr_exp_t err)
@@ -108,7 +116,7 @@ mpfr_hermite (mpfr_ptr res, long n, mpfr_srcptr x, mpfr_rnd_t rnd_mode)
   int x_is_zero, ternary_value = 0, inex;
   mpfr_t p1, p2, pn, first_term, second_term, f;
   mpfr_prec_t res_prec, realprec, guard_bits;
-  mpfr_exp_t lost_bits;
+  mpfr_exp_t err_exp, lost_bits;
   mpfr_exp_t b_i, f_i, g_i, h_i, q_i, a_i;
 
   /* these variables are used (and consequently initialized) only in the
@@ -342,7 +350,8 @@ mpfr_hermite (mpfr_ptr res, long n, mpfr_srcptr x, mpfr_rnd_t rnd_mode)
                       inex |= mpfr_sub (pn, first_term, second_term, MPFR_RNDN));
           if (MPFR_OVERFLOW (flags))
             break;
-          q_i = 2 + MAX3 (MPFR_GET_EXP (pn) - realprec - 1, h_i, g_i);
+          err_exp = ERR_EXP (pn, realprec, 1);
+          q_i = 2 + MAX3 (err_exp, h_i, g_i);
 
         end_of_loop:
           /* p2 = p1, p1 = pn */
@@ -370,7 +379,8 @@ mpfr_hermite (mpfr_ptr res, long n, mpfr_srcptr x, mpfr_rnd_t rnd_mode)
       /* now p1 approximates H_n(x), and 2^a_i is a bound on its absolute
          error. Since ulp(p1) = 2^(EXP(p1)-realprec), we get the relative
          error is bounded by 2^(a_i - (EXP(p1) - realprec - 1)). */
-      lost_bits = a_i - (MPFR_GET_EXP (p1) - realprec);
+      err_exp = ERR_EXP (p1, realprec, 0);
+      lost_bits = a_i - err_exp;
 
       /* if inex=0, then all the computation was exact, thus p1 is exactly
          H_n(x), otherwise we call MPFR_CAN_ROUND() to check if we can
