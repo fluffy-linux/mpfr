@@ -41,7 +41,7 @@ If not, see <https://www.gnu.org/licenses/>. */
 static int
 FUNCTION (mpfr_ptr res, long n, mpfr_srcptr z, mpfr_rnd_t r)
 {
-  mpfr_t s, c, P, Q, t, iz, err_t, err_s, err_u;
+  mpfr_t s, c, P, Q, t, iz, err_t, err_s, err_u, f;
   mpfr_prec_t w;
   long k;
   int inex, stop, diverge = 0;
@@ -78,6 +78,9 @@ FUNCTION (mpfr_ptr res, long n, mpfr_srcptr z, mpfr_rnd_t r)
       mpfr_init2 (err_t, 31);
       mpfr_init2 (err_s, 31);
       mpfr_init2 (err_u, 31);
+      /* f holds 2(n+k)-1 or 2(n-k)+1 exactly, |f| <= 2|n|+2k+1, which needs
+         at most 2 more bits than a long */
+      mpfr_init2 (f, sizeof (long) * CHAR_BIT + 2);
 
       /* Approximate sin(z) and cos(z). In the following, err <= k means that
          the approximate value y and the true value x are related by
@@ -103,17 +106,25 @@ FUNCTION (mpfr_ptr res, long n, mpfr_srcptr z, mpfr_rnd_t r)
       /* compute P and Q */
       mpfr_set_ui (P, 1, MPFR_RNDN);
       mpfr_set_ui (Q, 0, MPFR_RNDN);
-      mpfr_set_ui (t, 1, MPFR_RNDN); /* current term */
+      mpfr_set_ui (t, 1, MPFR_RNDN);     /* current term */
       mpfr_set_ui (err_t, 0, MPFR_RNDN); /* error on t */
       mpfr_set_ui (err_s, 0, MPFR_RNDN); /* error on P and Q (sum of errors) */
       for (k = 1, stop = 0; stop < 4; k++)
         {
           /* compute next term: t(k)/t(k-1) = (2n+2k-1)(2n-2k+1)/(8kz) */
           MPFR_LOG_MSG (("loop (k,stop) = (%ld,%d)\n", k, stop));
-          mpfr_mul_si (t, t, 2 * (n + k) - 1, MPFR_RNDN); /* err <= err_k + 1 */
-          mpfr_mul_si (t, t, 2 * (n - k) + 1, MPFR_RNDN); /* err <= err_k + 2 */
-          mpfr_div_ui (t, t, k, MPFR_RNDN);               /* err <= err_k + 3 */
-          mpfr_mul (t, t, iz, MPFR_RNDN);                 /* err <= err_k + 5 */
+          /* 2(n+k)-1 and 2(n-k)+1 may overflow a long for huge |n|:
+             compute them exactly in f */
+          mpfr_set_si_2exp (f, n, 1, MPFR_RNDN);         /* exact */
+          mpfr_add_si (f, f, k, MPFR_RNDN);              /* exact */
+          mpfr_add_si (f, f, k - 1, MPFR_RNDN);          /* exact */
+          mpfr_mul (t, t, f, MPFR_RNDN);                 /* err <= err_k + 1 */
+          mpfr_set_si_2exp (f, n, 1, MPFR_RNDN);         /* exact */
+          mpfr_sub_si (f, f, k, MPFR_RNDN);              /* exact */
+          mpfr_sub_si (f, f, k - 1, MPFR_RNDN);          /* exact */
+          mpfr_mul (t, t, f, MPFR_RNDN);                 /* err <= err_k + 2 */
+          mpfr_div_ui (t, t, k, MPFR_RNDN);              /* err <= err_k + 3 */
+          mpfr_mul (t, t, iz, MPFR_RNDN);                /* err <= err_k + 5 */
           /* the relative error on t is bounded by (1+u)^(5k)-1, which is
              bounded by 6ku for 6ku <= 0.02: first |5 log(1+u)| <= |5.5u|
              for |u| <= 0.15, then |exp(5.5u)-1| <= 6u for |u| <= 0.02. */
@@ -275,6 +286,7 @@ FUNCTION (mpfr_ptr res, long n, mpfr_srcptr z, mpfr_rnd_t r)
       mpfr_clear (err_t);
       mpfr_clear (err_s);
       mpfr_clear (err_u);
+      mpfr_clear (f);
 
       if (ok && MPFR_LIKELY (MPFR_CAN_ROUND (c, w - err, MPFR_PREC(res), r)))
         break;
