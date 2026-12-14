@@ -46,6 +46,12 @@ test_pow (mpfr_ptr a, mpfr_srcptr b, mpfr_srcptr c, mpfr_rnd_t rnd_mode)
   return res;
 }
 #else
+/* TODO: Since mpfr_powr should match mpfr_pow except in some particular
+   cases (which can be detected and excluded here), it would be interesting
+   to check that mpfr_pow and mpfr_powr agree in such cases, as done in
+   pow_ui2 below. If this takes too much time, restrict the cases where
+   both x and y are regular to a random subset (as in such cases, mpfr_powr
+   would just call mpfr_pow). */
 #define test_pow mpfr_pow
 #endif
 
@@ -62,7 +68,12 @@ pow_ui2 (mpfr_ptr y, mpfr_srcptr x, unsigned long n, mpfr_rnd_t rnd)
   old_flags = __gmpfr_flags;
 
   if (y == x)
-    mpfr_init2 (x2, MPFR_GET_PREC (x));
+    {
+      /* Copy x for the error message as it will be lost. */
+      mpfr_init2 (x2, MPFR_GET_PREC (x));
+      mpfr_set (x2, x, MPFR_RNDN);
+    }
+
   mpfr_init2 (y2, MPFR_GET_PREC (y));
 
   mpfr_init2 (n2, sizeof (n) * CHAR_BIT);
@@ -84,14 +95,15 @@ pow_ui2 (mpfr_ptr y, mpfr_srcptr x, unsigned long n, mpfr_rnd_t rnd)
   if (! ((MPFR_IS_NAN (y) && MPFR_IS_NAN (y2)) || mpfr_equal_p (y, y2)) ||
       inexact1 != inexact2 || flags1 != flags2)
     {
-      printf ("mpfr_pow and mpfr_pow_ui return different results.\n");
+      printf ("mpfr_pow and mpfr_pow_ui return different results on\n");
       printf ("x = ");
       mpfr_dump (y == x ? x2 : x);
-      printf ("y = ");
+      printf ("n = %lu\n", n);
+      printf ("mpfr_pow_ui: y = ");
       mpfr_dump (y);
       printf ("with inexact1 = %d and flags1 =", inexact1);
       flags_out (flags1);
-      printf ("y2 = ");
+      printf ("mpfr_pow: y2 = ");
       mpfr_dump (y2);
       printf ("with inexact2 = %d and flags2 =", inexact2);
       flags_out (flags2);
@@ -118,7 +130,12 @@ pow_si2 (mpfr_ptr y, mpfr_srcptr x, long n, mpfr_rnd_t rnd)
   old_flags = __gmpfr_flags;
 
   if (y == x)
-    mpfr_init2 (x2, MPFR_GET_PREC (x));
+    {
+      /* Copy x for the error message as it will be lost. */
+      mpfr_init2 (x2, MPFR_GET_PREC (x));
+      mpfr_set (x2, x, MPFR_RNDN);
+    }
+
   mpfr_init2 (y2, MPFR_GET_PREC (y));
 
   mpfr_init2 (n2, sizeof (n) * CHAR_BIT);
@@ -140,14 +157,15 @@ pow_si2 (mpfr_ptr y, mpfr_srcptr x, long n, mpfr_rnd_t rnd)
   if (! ((MPFR_IS_NAN (y) && MPFR_IS_NAN (y2)) || mpfr_equal_p (y, y2)) ||
       inexact1 != inexact2 || flags1 != flags2)
     {
-      printf ("mpfr_pow and mpfr_pow_si return different results.\n");
+      printf ("mpfr_pow and mpfr_pow_si return different results on\n");
       printf ("x = ");
       mpfr_dump (y == x ? x2 : x);
-      printf ("y = ");
+      printf ("n = %ld\n", n);
+      printf ("mpfr_pow_si: y = ");
       mpfr_dump (y);
       printf ("with inexact1 = %d and flags1 =", inexact1);
       flags_out (flags1);
-      printf ("y2 = ");
+      printf ("mpfr_pow: y2 = ");
       mpfr_dump (y2);
       printf ("with inexact2 = %d and flags2 =", inexact2);
       flags_out (flags2);
@@ -1989,6 +2007,54 @@ check_binary128 (void)
   mpfr_clear (t);
 }
 
+/* this test is disabled for now, waiting for the resolution of this issue
+   in branch pow_fix */
+#if 0
+/* Bug found by Laurent Thery using AI:
+   https://gitlab.inria.fr/thery/mpfr/-/blob/pow_ui/POW_UI-COVERAGE.md */
+static void
+bug20261204 (void)
+{
+  mpfr_t x, y;
+  mpfr_exp_t emin, emax;
+
+  emin = mpfr_get_emin ();
+  emax = mpfr_get_emax ();
+  set_emin (mpfr_get_emin_min ());
+  set_emax (mpfr_get_emax_max ());
+
+  mpfr_init2 (x, 100);
+  mpfr_init2 (y, 53);
+  /* set x to x = (1 - 2^-100) * 2^(-2^60) */
+  mpfr_set_ui_2exp (x, 1, -1ul<<60, MPFR_RNDN);
+  mpfr_nextbelow (x);
+
+  mpfr_clear_underflow ();
+  mpfr_pow_ui (y, x, 4, MPFR_RNDN);
+  if (mpfr_underflow_p ())
+    {
+      printf ("Spurious underflow in bug20261204 with RNDN\n");
+      printf ("got y="); mpfr_dump (y);
+      exit (1);
+    }
+
+  mpfr_clear_underflow ();
+  mpfr_pow_ui (y, x, 4, MPFR_RNDU);
+  if (mpfr_underflow_p ())
+    {
+      printf ("Spurious underflow in bug20261204 with RNDU\n");
+      printf ("got y="); mpfr_dump (y);
+      exit (1);
+    }
+
+  mpfr_clear (x);
+  mpfr_clear (y);
+
+  set_emin (emin);
+  set_emax (emax);
+}
+#endif
+
 int
 main (int argc, char **argv)
 {
@@ -1996,6 +2062,7 @@ main (int argc, char **argv)
 
   tests_start_mpfr ();
 
+  /* bug20261204 (); */
   coverage ();
   bug20071127 ();
   special ();

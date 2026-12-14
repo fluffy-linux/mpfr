@@ -920,6 +920,10 @@ __MPFR_DECLSPEC int mpfr_digest_final (const mpfr_digest_ctx_t,
                                        mpfr_digest_t *);
 __MPFR_DECLSPEC mpfr_digest_t mpfr_digest_ctx_get_hash (const mpfr_digest_ctx_t);
 __MPFR_DECLSPEC void mpfr_digest_ctx_set_hash (mpfr_digest_ctx_t, mpfr_digest_t);
+
+__MPFR_DECLSPEC int mpfr_hermite (mpfr_ptr, long, mpfr_srcptr, mpfr_rnd_t);
+__MPFR_DECLSPEC int mpfr_legendre (mpfr_ptr, long, mpfr_srcptr, mpfr_rnd_t);
+
 __MPFR_DECLSPEC int mpfr_fpif_export_mem (unsigned char *, size_t, mpfr_srcptr);
 __MPFR_DECLSPEC int mpfr_fpif_import_mem (mpfr_ptr, unsigned char *, size_t);
 

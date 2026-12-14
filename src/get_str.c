@@ -47,7 +47,8 @@ static const char num_to_text62[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 #define MPFR_ROUND_FAILED 3
 
-/* Input: an approximation r*2^f to a real Y, with |r*2^f - Y| <= 2^(e+f).
+/* Input: an approximation r*2^f to a real Y, with |r*2^f - Y| <= 2^(e+f),
+   where r = r[0] + r[1]*B + ... + r[n-1]*B^(n-1), where B = 2^GMP_NUMB_BITS.
 
    If rounding is possible, returns:
    - in s: a string representing the significand corresponding to
@@ -66,9 +67,8 @@ static const char num_to_text62[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
    Rounding may fail for two reasons:
    - the error is too large to determine the integer N nearest to Y
-   - either the number of digits of N in base b is too large (m+1),
-     N=2*N1+(b/2) and the rounding mode is to nearest. This can
-     only happen when b is even.
+   - the number of digits of N in base b is too large (m+1)
+     and the output is not exactly b^m.
 
    Return value:
    - the direction of rounding (-1, 0, 1) if rounding is possible
@@ -87,7 +87,6 @@ mpfr_get_str_aux (char *const str, mpfr_exp_t *const exp, mp_limb_t *const r,
   mp_size_t i0, j0;         /* number of limbs and bits of Y */
   unsigned char *str1;      /* string of m+2 characters */
   size_t size_s1;           /* length of str1 */
-  mpfr_rnd_t rnd1;
   size_t i;
   int exact = (e < 0);
   MPFR_TMP_DECL(marker);
@@ -164,67 +163,17 @@ mpfr_get_str_aux (char *const str, mpfr_exp_t *const exp, mp_limb_t *const r,
       /* if size_s1 = m + 2, necessarily we have b^(m+1) as result,
          and the result will not change */
 
-      /* so we have to double-round only when size_s1 = m + 1 and
-         (i) the result is inexact
-         (ii) or the last digit is non-zero */
-      if ((size_s1 == m + 1) && ((dir != 0) || (str1[size_s1 - 1] != 0)))
+      /* if size_s1 = m + 1 and str1 != 1000...000, we abort and let
+         mpfr_get_str() recall with adjusted values so that size_s1 = m */
+      if (size_s1 == m + 1)
         {
-          /* rounding mode */
-          rnd1 = rnd;
-
-          /* round to nearest case */
-          if (rnd == MPFR_RNDN)
-            {
-              if (2 * str1[size_s1 - 1] == b)
-                {
-                  if (dir == 0 && exact) /* exact: even rounding */
-                    {
-                      rnd1 = ((str1[size_s1 - 2] & 1) == 0)
-                        ? MPFR_RNDD : MPFR_RNDU;
-                    }
-                  else
-                    {
-                      /* otherwise we cannot round correctly: for example
-                         if b=10, we might have a mantissa of
-                         xxxxxxx5.00000000 which can be rounded to nearest
-                         to 8 digits but not to 7 */
-                      dir = -MPFR_ROUND_FAILED;
-                      MPFR_ASSERTD(dir != MPFR_EVEN_INEX);
-                      goto free_and_return;
-                    }
-                }
-              else if (2 * str1[size_s1 - 1] < b)
-                rnd1 = MPFR_RNDD;
-              else
-                rnd1 = MPFR_RNDU;
-            }
-
-          /* now rnd1 is either
-             MPFR_RNDD or MPFR_RNDZ -> truncate, or
-             MPFR_RNDU or MPFR_RNDA -> round toward infinity */
-
-          /* round away from zero */
-          if (rnd1 == MPFR_RNDU || rnd1 == MPFR_RNDA)
-            {
-              if (str1[size_s1 - 1] != 0)
-                {
-                  /* the carry cannot propagate to the whole string, since
-                     Y = x*b^(m-g) < 2*b^m <= b^(m+1)-b
-                     where x is the input float */
-                  MPFR_ASSERTN(size_s1 >= 2);
-                  i = size_s1 - 2;
-                  while (str1[i] == b - 1)
-                    {
-                      MPFR_ASSERTD(i > 0);
-                      str1[i--] = 0;
-                    }
-                  str1[i]++;
-                }
-              dir = 1;
-            }
-          /* round toward zero (truncate) */
-          else
-            dir = -1;
+          /* warning: the most significant digit is str1[0] */
+          for (i = 1; i <= m; i++)
+            if (str1[i] != 0)
+              {
+                dir = -MPFR_ROUND_FAILED;
+                goto free_and_return;
+              }
         }
 
       /* copy str1 into str and convert to characters (digits and
@@ -2456,10 +2405,13 @@ const __mpfr_struct __gmpfr_l2b[BASE_MAX-1][2] = {
 
 /***************************************************************************/
 
-/* returns ceil(e * log2(b)^((-1)^i)), or ... + 1.
+/* returns ceil(e * log2(beta)^((-1)^i)), or ... + 1.
    For i=0, uses a 23-bit upper approximation to log(beta)/log(2).
    For i=1, uses a 77-bit upper approximation to log(2)/log(beta).
    Note: this function should be called only in the extended exponent range.
+   If e is a multiple of 32 (as called from parsed_string_to_mpfr),
+   this function delivers ceil(e/log2(b)) for i=1 and e <= 10^9
+   (checked in tstrtofr with TEST_CEIL_MUL_LIMIT=10^9).
 */
 mpfr_exp_t
 mpfr_ceil_mul (mpfr_exp_t e, int beta, int i)
@@ -2468,6 +2420,13 @@ mpfr_ceil_mul (mpfr_exp_t e, int beta, int i)
   mpfr_t t;
   mpfr_exp_t r;
   mp_limb_t tmpmant[MPFR_EXP_LIMB_SIZE];
+
+  /* If i=1 and beta = 2^k, then return ceil(e/k). */
+  if (i == 1 && IS_POW2 (beta))
+    {
+      int k = MPFR_INT_CEIL_LOG2 (beta);
+      return 1 + (e - 1) / k;
+    }
 
   p = &__gmpfr_l2b[beta-2][i];
   MPFR_TMP_INIT1(tmpmant, t, sizeof (mpfr_exp_t) * CHAR_BIT - 1);
@@ -2591,7 +2550,7 @@ mpfr_get_str (char *s, mpfr_exp_t *e, int b, size_t m, mpfr_srcptr x,
   mpfr_exp_t prec; /* precision of the computation */
   long err;
   mp_limb_t *a;
-  mpfr_exp_t exp_a;
+  mpfr_exp_t exp_a, exp_x;
   mp_limb_t *result;
   mp_limb_t *xp;
   mp_limb_t *rem; /* remainder */
@@ -2676,6 +2635,7 @@ mpfr_get_str (char *s, mpfr_exp_t *e, int b, size_t m, mpfr_srcptr x,
       return s0; /* strlen(s0) = neg + m */
     }
 
+  exp_x = MPFR_GET_EXP (x);
   xp = MPFR_MANT (x);
 
   if (IS_POW2 (b))
@@ -2690,8 +2650,8 @@ mpfr_get_str (char *s, mpfr_exp_t *e, int b, size_t m, mpfr_srcptr x,
       pow2 = GMP_NUMB_BITS - pow2 - 1; /* b = 2^pow2 */
 
       /* set MPFR_EXP(x) = f*pow2 + r, 1 <= r <= pow2 */
-      f = (MPFR_GET_EXP (x) - 1) / pow2;
-      r = MPFR_GET_EXP (x) - f * pow2;
+      f = (exp_x - 1) / pow2;
+      r = exp_x - f * pow2;
       if (r <= 0)
         {
           f --;
@@ -2743,6 +2703,10 @@ mpfr_get_str (char *s, mpfr_exp_t *e, int b, size_t m, mpfr_srcptr x,
       /* the exponent of s is f + 1 */
       *e = f + 1;
 
+      /* set the inexact flag */
+      if (inexp)
+        MPFR_SAVE_EXPO_UPDATE_FLAGS (expo, MPFR_FLAGS_INEXACT);
+
       MPFR_LOG_MSG (("e=%" MPFR_EXP_FSPEC "d\n", (mpfr_eexp_t) *e));
 
       MPFR_TMP_FREE (marker);
@@ -2754,7 +2718,12 @@ mpfr_get_str (char *s, mpfr_exp_t *e, int b, size_t m, mpfr_srcptr x,
   if (neg)
     rnd = MPFR_INVERT_RND (rnd);
 
-  g = mpfr_ceil_mul (MPFR_GET_EXP (x) - 1, b, 1);
+  g = (exp_x == 1) ? 1 : mpfr_ceil_mul (exp_x - 1, b, 1);
+  /* 2^(exp_x-1) <= |x| < 2^exp_x
+     and g = ceil((exp_x-1)*log(b)/log(2)) thus b^(g-1) < 2^k <= b^g:
+     without any scaling, x gives either g or g+1 digits in radix b.
+     For exp_x=1, x always gives 1 digit in radix b, whereas mpfr_ceil_mul()
+     would give 0, thus this avoids an extra call to mpfr_get_str_aux(). */
   exact = 1;
   /* prec is the radix-2 precision necessary to get m digits in radix b */
   prec = mpfr_ceil_mul (m, b, 0) + 1;

@@ -78,6 +78,86 @@ bug20260429 (void)
   mpfr_clears (x, y, (mpfr_ptr) 0);
 }
 
+/* this bug was found and patched by Laurent Thery using AI. Test of the
+   asymptotic expansion (jyn_asympt.c) for huge orders |n|. The factors 2(n+k)-1
+   and 2(n-k)+1 of the ratio of consecutive terms were computed in a long, with
+   a possible integer overflow when |n| + k > LONG_MAX / 2, yielding incorrect
+   results. The target precision is larger than the size of a long, in order to
+   check that the above factors are computed exactly. The expected values were
+   pre-calculated with Sage. Here's the test with the edge cases found by
+   Laurent Thery, see his fork to see the summary:
+   https://gitlab.inria.fr/thery/mpfr/-/commit/8f19b3075b15b9a081b09e90f43527334716bd28 */
+static void
+bug20261206 (void)
+{
+  mpfr_t res, expected, z;
+  mpfr_prec_t prec = 128;
+  int i;
+  static const struct {
+    long order;
+    int e;                 /* z = 2^e */
+    const char *expected;  /* rounded to nearest on 128 bits */
+  } t[] = {
+      { 1073741823, 60,
+        "0x1.0591a2d5df036d12d1357cdbf67a0c4ap-31" }
+    , { 1073741824, 60,
+        "-0x1.39cbb5dbbc0b0c61cda85dc57efeb0b8p-31" }
+    , { -1073741823, 60,
+        "-0x1.0591a2d5df036d12d1357cdbf67a0c4ap-31" }
+    , { -1073741824, 60,
+        "-0x1.39cbb5dbbc0b0c61cda85dc57efeb0b8p-31" }
+    , { 2147483647, 62,
+        "0x1.8378350a4d45b4d2e9227ae419517014p-33" }
+    , { -2147483647, 62,
+        "-0x1.8378350a4d45b4d2e9227ae419517014p-33" }
+    , { -2147483647 - 1, 62,
+        "-0x1.67a818a5c07b93b661e57af71f28fd16p-32" }
+#if LONG_MAX > 2147483647
+    , { 4611686018427387903, 124,
+        "0x1.46aa301c5e70b08577086014f786ff06p-65" }
+    , { 4611686018427387904, 124,
+        "0x1.904550df4905fcb376e63cc15730b8p-63" }
+    , { -4611686018427387903, 124,
+        "-0x1.46aa301c5e70b08577086014f786ff06p-65" }
+    , { -4611686018427387904, 124,
+        "0x1.904550df4905fcb376e63cc15730b8p-63" }
+    , { 4611686018427387904, 127,
+        "0x1.2081a7c00ffd4d6b1eedd70254cbf15cp-64" }
+    , { 4611686018427387905, 127,
+        "-0x1.cc736e281ad834dc8f91d3f722f5295p-69" }
+    , { 9223372036854775807, 126,
+        "-0x1.4e151504edf738a535fb8addff59dd4ap-68" }
+    , { -9223372036854775807, 126,
+        "0x1.4e151504edf738a535fb8addff59dd4ap-68" }
+    , { -9223372036854775807 - 1, 126,
+        "0x1.97fba173efd3d314d301b303793beb5ap-64" }
+#endif
+  };
+
+  mpfr_inits2 (prec, res, expected, z, (mpfr_ptr) NULL);
+
+  for (i = 0; i < numberof (t); i++)
+    {
+      mpfr_set_ui_2exp (z, 1, t[i].e, MPFR_RNDN);
+      mpfr_set_str (expected, t[i].expected, 0, MPFR_RNDN);
+
+      mpfr_jn (res, t[i].order, z, MPFR_RNDN);
+
+      if (!mpfr_equal_p (res, expected))
+        {
+          printf ("Error in bug20261206 for n=%ld, z=2^%d\n",
+                  t[i].order, t[i].e);
+          printf ("expected ");
+          mpfr_dump (expected);
+          printf ("got      ");
+          mpfr_dump (res);
+          exit (1);
+        }
+    }
+
+  mpfr_clears (res, expected, z, (mpfr_ptr) NULL);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -102,6 +182,9 @@ main (int argc, char *argv[])
     bug20200703 ();
 
   bug20260429 ();
+
+  /* this bug was found by Laurent Thery using AI */
+  bug20261206 ();
 
   mpfr_init (x);
   mpfr_init (y);

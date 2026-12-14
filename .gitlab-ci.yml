@@ -5,7 +5,7 @@ linux:
     - env DEBIAN_FRONTEND=noninteractive apt-get -y update
     - env DEBIAN_FRONTEND=noninteractive apt-get -y install texinfo
     - autoreconf -i
-    - ./configure
+    - ./configure --enable-assert
     - make -j8 || make
     - make check -j8
   tags:
@@ -65,5 +65,34 @@ c90compatibility:
     - ./configure CFLAGS="-std=c90 -pedantic-errors -Wno-error=overlength-strings"
     - make -j8 || make
     - make check -j8
+  tags:
+    - linux
+
+linux_largemem:
+  stage: build
+  script:
+    - echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
+    - env DEBIAN_FRONTEND=noninteractive apt-get -y update
+    - env DEBIAN_FRONTEND=noninteractive apt-get -y install texinfo
+    - autoreconf -i
+    - ./configure
+    - make -j8 || make
+    - MPFR_CHECK_LARGEMEM=true make check -j8
+  tags:
+    - linux
+
+check_cov:
+  stage: build
+  script:
+    - echo "en_US.UTF-8 UTF-8" > /etc/locale.gen
+    - env DEBIAN_FRONTEND=noninteractive apt-get -y update
+    - env DEBIAN_FRONTEND=noninteractive apt-get -y install texinfo
+    - git fetch https://gitlab.inria.fr/thery/mpfr.git tests-only
+    - git -c user.name=ci -c user.email=ci@localhost merge --no-edit FETCH_HEAD
+    - autoreconf -i
+    - ./configure
+    - make -j8 || make
+    - cd tests
+    - make check-cov
   tags:
     - linux

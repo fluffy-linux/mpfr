@@ -46,6 +46,79 @@ bug20260429 (void)
   mpfr_clears (x, y, (mpfr_ptr) 0);
 }
 
+/* this bug was found and patched by Laurent Thery using AI. For a complete
+   description of the bug, see the same test case in tjn.c */
+static void
+bug20261206 (void)
+{
+  mpfr_t res, expected, z;
+  mpfr_prec_t prec = 128;
+  int i;
+  static const struct {
+    long order;
+    int e;                 /* z = 2^e */
+    const char *expected;  /* rounded to nearest on 128 bits */
+  } t[] = {
+      { 1073741823, 60,
+        "-0x1.39cbb5dfd25197baeb86aa11eb588294p-31" }
+    , { 1073741824, 60,
+        "-0x1.0591a2dac63244801f91165b7e5543b6p-31" }
+    , { -1073741823, 60,
+        "0x1.39cbb5dfd25197baeb86aa11eb588294p-31" }
+    , { -1073741824, 60,
+        "-0x1.0591a2dac63244801f91165b7e5543b6p-31" }
+    , { 2147483647, 62,
+        "-0x1.67a818a743f3c8c1fb032c0305ac8f82p-32" }
+    , { -2147483647, 62,
+        "0x1.67a818a743f3c8c1fb032c0305ac8f82p-32" }
+    , { -2147483647 - 1, 62,
+        "-0x1.8378350febe617675360d14676c53bcep-33" }
+#if LONG_MAX > 2147483647
+    , { 4611686018427387903, 124,
+        "0x1.904550df4905fcb2303c0ca4f8c0078ap-63" }
+    , { 4611686018427387904, 124,
+        "-0x1.46aa301c5e70b06c72b352206727340cp-65" }
+    , { -4611686018427387903, 124,
+        "-0x1.904550df4905fcb2303c0ca4f8c0078ap-63" }
+    , { -4611686018427387904, 124,
+        "-0x1.46aa301c5e70b06c72b352206727340cp-65" }
+    , { 4611686018427387904, 127,
+        "-0x1.cc736e281ad834ee97ac4ff822ca0026p-69" }
+    , { 4611686018427387905, 127,
+        "-0x1.2081a7c00ffd4d6b261fa4baf537523p-64" }
+    , { 9223372036854775807, 126,
+        "0x1.97fba173efd3d314fcc455a416fad272p-64" }
+    , { -9223372036854775807, 126,
+        "-0x1.97fba173efd3d314fcc455a416fad272p-64" }
+    , { -9223372036854775807 - 1, 126,
+        "0x1.4e151504edf738d8356fb95bf9d43fb4p-68" }
+#endif
+  };
+
+  mpfr_inits2 (prec, res, expected, z, (mpfr_ptr) NULL);
+
+  for (i = 0; i < numberof (t); i++)
+    {
+      mpfr_set_ui_2exp (z, 1, t[i].e, MPFR_RNDN);
+      mpfr_set_str (expected, t[i].expected, 0, MPFR_RNDN);
+
+      mpfr_yn (res, t[i].order, z, MPFR_RNDN);
+
+      if (! mpfr_equal_p (res, expected))
+        {
+          printf ("Error in bug20261206 for n=%ld, z=2^%d\n",
+                  t[i].order, t[i].e);
+          printf ("expected ");
+          mpfr_dump (expected);
+          printf ("got      ");
+          mpfr_dump (res);
+          exit (1);
+        }
+    }
+
+  mpfr_clears (res, expected, z, (mpfr_ptr) NULL);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -56,6 +129,9 @@ main (int argc, char *argv[])
   tests_start_mpfr ();
 
   bug20260429 ();
+
+  /* this bug was found by Laurent Thery using AI */
+  bug20261206 ();
 
   mpfr_init (x);
   mpfr_init (y);

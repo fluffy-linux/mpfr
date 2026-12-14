@@ -1892,11 +1892,164 @@ check_divhigh_basecase (mpfr_prec_t N, int K)
     }
 }
 
+/* bug reported by Kouya Tomonori <tkouya@gmail.com>
+   https://sympa.inria.fr/sympa/arc/mpfr/2026-12/msg00000.html */
+static void
+bug20261201 (void)
+{
+  mpfr_t q, u, v, r;
+  mpfr_init2 (q, 63);
+  mpfr_init2 (r, 63);
+  mpfr_init2 (u, 177);
+  mpfr_init2 (v, 113);
+  mpfr_set_str (u, "0x13714e8d132ad030a2ed38b3d4bff0c96038bc4b87582p+0", 16, MPFR_RNDN);
+  mpfr_set_str (v, "0x1782a2d35dad808a9ef1e5877dfbap+0", 16, MPFR_RNDN);
+  mpfr_div (q, u, v, MPFR_RNDN);
+  mpfr_set_str (r, "0xd3b5207c4011ba34", 16, MPFR_RNDN);
+  if (!mpfr_equal_p (q, r)) {
+    printf ("Error in bug20261201:\n");
+    printf ("expected "); mpfr_dump (r);
+    printf ("got      "); mpfr_dump (q);
+    exit (1);
+  }
+  mpfr_clear (q);
+  mpfr_clear (r);
+  mpfr_clear (u);
+  mpfr_clear (v);
+}
+
+/* for MPFR_PREC_MIN+2 <= pv, pt <= pmax, perform n random tests
+   with denominator v having exactly pv bits,
+   t having exactly pt bits, and numerator u=v*t,
+   while requested precision for wanted quotient q is pt-1 or pt-2 */
+static void
+test_exact_midpoint (mpfr_prec_t pmax, int n)
+{
+  mpfr_t u, v, t, q, q1, w;
+  mpfr_prec_t pv, pt, pq;
+  int i, inex, inex2;
+  for (pv = MPFR_PREC_MIN+2; pv <= pmax; pv++)
+    for (pt = MPFR_PREC_MIN+2; pt <= pmax; pt++)
+      {
+        mpfr_init2 (v, pv);
+        mpfr_init2 (t, pt);
+        mpfr_init2 (u, pv+pt);
+        mpfr_init2 (w, pv+pt);
+        for (i = 0; i < n; i++)
+          {
+            do mpfr_urandomb (v, RANDS); while (MPFR_IS_ZERO (v));
+            do mpfr_urandomb (t, RANDS); while (MPFR_IS_ZERO (t));
+            mpfr_mul (u, v, t, MPFR_RNDN);
+            mpfr_init2 (q1, pt);
+            inex = mpfr_div (q1, u, v, MPFR_RNDN);
+            /* q1 should be exact */
+            MPFR_ASSERTN (inex == 0);
+            for (pq = pt-2; pq <= pt-1; pq++)
+              {
+                mpfr_init2 (q, pq);
+                inex = mpfr_div (q, u, v, MPFR_RNDN);
+                inex2 = mpfr_mul (w, q, v, MPFR_RNDN);
+                MPFR_ASSERTN (inex2 == 0);
+                if (inex == 0)
+                  {
+                    /* check q=u/v thus q*v=u */
+                    if (!mpfr_equal_p (u, w))
+                      {
+                        printf ("Error for u="); mpfr_dump (u);
+                        printf ("v="); mpfr_dump (v);
+                        printf ("got inex=%d q=", inex); mpfr_dump (q);
+                        printf ("but q*v differs from u: q*v="); mpfr_dump (w);
+                        exit (1);
+                      }
+                  }
+                else if (inex < 0)
+                  {
+                    /* check q<u/v thus q*v<u */
+                    if (mpfr_cmp (w, u) >= 0)
+                      {
+                        printf ("Error for u="); mpfr_dump (u);
+                        printf ("v="); mpfr_dump (v);
+                        printf ("got inex=%d q=", inex); mpfr_dump (q);
+                        printf ("but q*v >= u: q*v="); mpfr_dump (w);
+                        exit (1);
+                      }
+                  }
+                else /* inex > 0 */
+                  {
+                    if (mpfr_cmp (w, u) <= 0)
+                      {
+                        printf ("Error for u="); mpfr_dump (u);
+                        printf ("v="); mpfr_dump (v);
+                        printf ("got inex=%d q=", inex); mpfr_dump (q);
+                        printf ("but q*v <= u: q*v="); mpfr_dump (w);
+                        exit (1);
+                      }
+                  }
+                /* if pq=pt-1 and inex != 0, q should be even */
+                if (pq==pt-1 && inex != 0)
+                  {
+                    mpfr_prec_t p = mpfr_min_prec (q);
+                    if (p >= pq)
+                      {
+                        printf ("Error for u="); mpfr_dump (u);
+                        printf ("v="); mpfr_dump (v);
+                        printf ("even rule but q is odd:"); mpfr_dump (q);
+                        exit (1);
+                      }
+                  }
+                mpfr_clear (q);
+              }
+            mpfr_clear (q1);
+          }
+        mpfr_clear (v);
+        mpfr_clear (t);
+        mpfr_clear (w);
+        mpfr_clear (u);
+      }
+}
+
+/* bug found by Laurent Thery using AI:
+   https://gitlab.inria.fr/thery/mpfr/-/blob/div/DIV-COVERAGE.md */
+static void
+bug20261204 (void)
+{
+  mpfr_t q, u, v, r;
+  int inex;
+  mpfr_init2 (q, 62);
+  mpfr_init2 (r, 62);
+  mpfr_init2 (u, 134);
+  mpfr_init2 (v, 70);
+  mpfr_set_str_binary (u, "-0.10100110110101101110011101110100001101001010100100000110100110000100110000111111111010100110001101000010000001001011100110110100011000E-2");
+  mpfr_set_str_binary (v, "-0.1011001010110000011000101000101100011011000011111101110011100111111000E-2");
+  inex = mpfr_div (q, u, v, MPFR_RNDN);
+  mpfr_set_str_binary (r, "1.1101111000001100001000000110111111000010000101100000100100111E-1");
+  if (!mpfr_equal_p (q, r))
+    {
+      printf ("Error in bug20261204:\n");
+      printf ("expected "); mpfr_dump (r);
+      printf ("got      "); mpfr_dump (q);
+      exit (1);
+    }
+  if (inex >= 0)
+    {
+      printf ("Wrong ternary value in bug20261204:\n");
+      printf ("expected < 0, got %d\n", inex);
+      exit (1);
+    }
+  mpfr_clear (q);
+  mpfr_clear (r);
+  mpfr_clear (u);
+  mpfr_clear (v);
+}
+
 int
 main (int argc, char *argv[])
 {
   tests_start_mpfr ();
 
+  bug20261204 ();
+  test_exact_midpoint (256, 10);
+  bug20261201 ();
   bug20240514 ();
   bug20240506 ();
   bug20240423 ();
