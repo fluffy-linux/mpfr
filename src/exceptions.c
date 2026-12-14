@@ -405,7 +405,23 @@ mpfr_erangeflag_p (void)
    We chose the default to round away from zero instead of toward zero
    because rounding away from zero (MPFR_RNDA) wasn't supported at that
    time (r1910), so that the caller had no way to change rnd_mode to
-   this mode. */
+   this mode.
+   With MPFR_RNDF, this function should normally be called only when both
+   RNDZ and RNDA yield an underflow. But in practice, this function might
+   also be called in the following cases:
+     - RNDZ yields an underflow and RNDA does not. So it could be better
+       to return zero (like RNDZ) for consistency, though the minimum
+       non-zero value with the correct sign would be much more accurate
+       in this case (current behavior).
+     - The exact result is an undetected exact zero (though it is not
+       clear whether this can actually occur with the MPFR code). One
+       would get a spurious underflow. But the correct result is always
+       a zero.
+   However, the "else" branch is currently taken, meaning that this
+   function returns the minimum non-zero value with the correct sign
+   instead of zero. Since the "else" branch still needs to be taken
+   for MPFR_RNDN, a possibility would be "|| rnd_mode == MPFR_RNDF"
+   in the "if" test, but this may be worthless in the spirit of RNDF. */
 
 MPFR_COLD_FUNCTION_ATTR int
 mpfr_underflow (mpfr_ptr x, mpfr_rnd_t rnd_mode, int sign)
