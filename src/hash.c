@@ -1,6 +1,8 @@
-/* mpfr_hash32 -- function to calculate 32-bit hash digest for MPFR numbers
+/* mpfr_hash -- this file provides the APIs to encode MPFR numbers into
+non-cryptographic hash digests. See doc/mpfr.texi and examples/hash.c
+for more details
 
-Copyright 2025 Free Software Foundation, Inc.
+Copyright 2025-2026 Free Software Foundation, Inc.
 Contributed by Matteo Nicoli.
 
 This file is part of the GNU MPFR Library.
@@ -81,16 +83,6 @@ bytes_for (mpfr_prec_t bits)
   return (bits + 7) / 8;
 }
 
-/* return the number of bytes used by x */
-static size_t
-get_bytes_size (mpfr_srcptr x)
-{
-  return 1                                            /* sign size */
-         + sizeof (mpfr_prec_t)                       /* precision size */
-         + sizeof (mpfr_exp_t)                        /* exponent size */
-         + (MPFR_LIMB_SIZE (x) * sizeof (mp_limb_t)); /* significand size */
-}
-
 static digest32_t
 fnv32 (digest32_t hash, const unsigned char *bytes, size_t bytes_len)
 {
@@ -129,8 +121,9 @@ non_singular_unique_bytes (mpfr_srcptr x, mpfr_bytes_t *bytes)
 {
   int i, j;
   size_t written_bytes, limb_bytes = 0, min_prec_byte_size = 0,
-         limb_size = 0, bytes_size = 0;
+         limb_size = 0, bytes_size = 0, header_size;
   unsigned char *mpfr_bytes = NULL, *l_bytes = NULL;
+  unsigned char header[1 + sizeof (mpfr_prec_t) + sizeof (mpfr_exp_t)];
   unsigned char sign;
   mpfr_exp_t exp;
   mpfr_prec_t prec;
@@ -149,23 +142,31 @@ non_singular_unique_bytes (mpfr_srcptr x, mpfr_bytes_t *bytes)
   limb_size = MPFR_LIMB_SIZE (x);
   limbs = MPFR_MANT (x);
 
-  /* The size of the byte array required to encode the number is
-     always less (or equal) than `bytes_size`:
-       min_prec_byte_size <= bytes_size */
-  bytes_size = get_bytes_size (x);
-  /* again, since x is non-singular, we have bytes_size > 0 */
-  MPFR_ASSERTD (bytes_size > 0);
-  mpfr_bytes = (unsigned char *) malloc (bytes_size);
+  /* We first encode in header (sequentially):
+       - the sign (1 byte);
+       - the precision (at most sizeof (mpfr_prec_t) bytes);
+       - the exponent (at most sizeof (mpfr_exp_t) bytes) */
+  header_size = le_relevant_bytes (header, 1, &sign);
+  header_size += le_relevant_bytes (header + header_size,
+                                    sizeof (mpfr_prec_t), &prec);
+  header_size += le_relevant_bytes (header + header_size,
+                                    sizeof (mpfr_exp_t), &exp);
 
-  /* We encode (sequentially):
-       - the sign (written_bytes = 1);
-       - the precision (written_bytes <= sizeof (mpfr_prec_t));
-       - the exponent (written_bytes <= sizeof (mpfr_exp_t)) */
-  written_bytes = le_relevant_bytes (mpfr_bytes, 1, &sign);
-  written_bytes += le_relevant_bytes (mpfr_bytes + written_bytes,
-                                      sizeof (mpfr_prec_t), &prec);
-  written_bytes += le_relevant_bytes (mpfr_bytes + written_bytes,
-                                      sizeof (mpfr_exp_t), &exp);
+  /* The buffer must have exactly the size of the encoding, since
+     mpfr_bytes_free gives bytes->len to the unallocation function as the
+     size of the block. The significand is encoded on min_prec_byte_size
+     bytes (see the loop below). */
+  bytes_size = header_size + min_prec_byte_size;
+  mpfr_bytes = (unsigned char *) mpfr_allocate_func (bytes_size);
+  if (mpfr_bytes == NULL)
+    {
+      bytes->content = NULL;
+      bytes->len = 0;
+      return 0;
+    }
+
+  memcpy (mpfr_bytes, header, header_size);
+  written_bytes = header_size;
 
   /* To encode the significand, we need to encode all the limbs in a reverse
      order. If the precision is not a multiple of the size of `mp_limb_t`,
@@ -181,6 +182,9 @@ non_singular_unique_bytes (mpfr_srcptr x, mpfr_bytes_t *bytes)
           limb_bytes++;
         }
     }
+  /* min_prec_byte_size <= MPFR_LIMB_SIZE (x) * sizeof (mp_limb_t), thus the
+     loop above wrote exactly min_prec_byte_size bytes */
+  MPFR_ASSERTD (written_bytes == bytes_size);
   bytes->content = mpfr_bytes;
   bytes->len = written_bytes;
 
@@ -198,12 +202,14 @@ mpfr_unique_bytes (mpfr_srcptr x, mpfr_bytes_t *bytes)
 
   if (MPFR_IS_SINGULAR (x))
     {
-      bytes->content = (unsigned char *) malloc (MPFR_SINGULAR_DIGEST_SIZE);
-      if (!bytes->content)
-      {
-        bytes->len = 0;
-        return 0;
-      }
+      bytes->content =
+        (unsigned char *) mpfr_allocate_func (MPFR_SINGULAR_DIGEST_SIZE);
+
+        if (bytes->content == NULL)
+        {
+          bytes->len = 0;
+          return 0;
+        }
       bytes->len = MPFR_SINGULAR_DIGEST_SIZE;
 
       singular_num = get_singular_number (x);
@@ -214,11 +220,13 @@ mpfr_unique_bytes (mpfr_srcptr x, mpfr_bytes_t *bytes)
   return non_singular_unique_bytes (x, bytes);
 }
 
-/* free the bytes array */
+/* free the bytes array, allocated by mpfr_unique_bytes with the size
+   bytes->len */
 void
 mpfr_bytes_free (mpfr_bytes_t *bytes)
 {
-  free (bytes->content);
+  if (bytes->content != NULL)
+    mpfr_free_func (bytes->content, bytes->len);
   bytes->content = NULL;
   bytes->len = 0;
 }
