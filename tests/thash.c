@@ -1,6 +1,6 @@
 /* Test file for mpfr_hash
 
-Copyright 2025 Free Software Foundation, Inc.
+Copyright 2025-2026 Free Software Foundation, Inc.
 Contributed by Matteo Nicoli.
 
 This file is part of the GNU MPFR Library.
@@ -514,6 +514,146 @@ test_custom_hash_function (void)
   mpfr_free_cache ();
 }
 
+/* Memory functions used to test that mpfr_unique_bytes and mpfr_bytes_free
+     1) use the allocator configured for GMP, and
+     2) that allocation errors are handled correctly */
+static void *(*saved_alloc) (size_t);
+static void *(*saved_realloc) (void *, size_t, size_t);
+static void (*saved_free) (void *, size_t);
+static unsigned long count_alloc, count_free;
+static size_t last_alloc_size, last_free_size;
+
+static void *
+counting_alloc (size_t n)
+{
+  count_alloc++;
+  last_alloc_size = n;
+  return saved_alloc (n);
+}
+
+static void
+counting_free (void *p, size_t n)
+{
+  count_free++;
+  last_free_size = n;
+  saved_free (p, n);
+}
+
+static void *
+failing_alloc (size_t n)
+{
+  count_alloc++;
+  last_alloc_size = n;
+  return NULL;
+}
+
+static void
+test_allocator (void)
+{
+  mpfr_t x;
+  mpfr_bytes_t bytes;
+  int r;
+
+  mpfr_init2 (x, IEEE754_DOUBLE_PREC);
+  mpfr_urandomb (x, RANDS); /* x is in [0,1] */
+
+  mp_get_memory_functions (&saved_alloc, &saved_realloc, &saved_free);
+
+  count_alloc = count_free = 0;
+  mp_set_memory_functions (counting_alloc, saved_realloc, counting_free);
+  r = mpfr_unique_bytes (x, &bytes);
+  mp_set_memory_functions (saved_alloc, saved_realloc, saved_free);
+  if (r != 1 || count_alloc != 1 || last_alloc_size != bytes.len)
+    {
+      printf ("mpfr_unique_bytes should allocate its buffer (of length "
+              "bytes.len) with the GMP allocator\n"
+              "return value %d, %lu allocation(s), last size %lu, "
+              "bytes.len = %lu, x = ", r, count_alloc,
+              (unsigned long) last_alloc_size, (unsigned long) bytes.len);
+      mpfr_dump (x);
+      exit (1);
+    }
+
+  mp_set_memory_functions (counting_alloc, saved_realloc, counting_free);
+  mpfr_bytes_free (&bytes);
+  mpfr_bytes_free (&bytes); /* duplicated on purpose */
+  mp_set_memory_functions (saved_alloc, saved_realloc, saved_free);
+  if (count_free != 1 || last_free_size != last_alloc_size ||
+      bytes.content != NULL || bytes.len != 0)
+    {
+      printf ("mpfr_bytes_free should free the buffer of size %lu once; "
+              "%lu call(s), last size %lu, x = ",
+              (unsigned long) last_alloc_size, count_free,
+              (unsigned long) last_free_size);
+      mpfr_dump (x);
+      exit (1);
+    }
+
+  mpfr_clear (x);
+}
+
+static void
+test_allocation_failure (void)
+{
+  mpfr_t x;
+  mpfr_digest_ctx_t ctx;
+  mpfr_bytes_t bytes;
+  mpfr_digest_t digest;
+  int r1, r2, r3;
+
+  mpfr_init2 (x, IEEE754_DOUBLE_PREC);
+  mpfr_urandomb (x, RANDS); /* x is in [0,1] */
+
+  mp_get_memory_functions (&saved_alloc, &saved_realloc, &saved_free);
+
+  ctx = mpfr_digest_init (MPFR_HASH32_BASIS, MPFR_HASH32_BYTES,
+                          mpfr_hash32_update, mpfr_hash32_final);
+
+  count_alloc = count_free = 0;
+  mp_set_memory_functions (failing_alloc, saved_realloc, counting_free);
+  r1 = mpfr_unique_bytes (x, &bytes);
+  r2 = mpfr_hash32 (&digest, x);
+  r3 = mpfr_digest_update_m (ctx, x);
+  mp_set_memory_functions (saved_alloc, saved_realloc, saved_free);
+
+  if (r1 != 0 || r2 != 0 || r3 != 0 || count_alloc != 3 || count_free != 0)
+    {
+      printf ("when the allocation fails, mpfr_unique_bytes, mpfr_hash32 "
+              "and mpfr_digest_update_m should return 0\n"
+              "got %d, %d, %d (%lu allocation(s), %lu free(s)), x = ",
+              r1, r2, r3, count_alloc, count_free);
+      mpfr_dump (x);
+      exit (1);
+    }
+  if (bytes.content != NULL || bytes.len != 0)
+    {
+      printf ("when the allocation fails, mpfr_unique_bytes should set "
+              "bytes.content to NULL and bytes.len to 0\n"
+              "got bytes.len = %lu, x = ", (unsigned long) bytes.len);
+      mpfr_dump (x);
+      exit (1);
+    }
+  if (mpfr_digest_ctx_get_hash (ctx) != MPFR_HASH32_BASIS)
+    {
+      printf ("when the allocation fails, mpfr_digest_update_m should not "
+              "change the hash state, x = ");
+      mpfr_dump (x);
+      exit (1);
+    }
+
+  mp_set_memory_functions (saved_alloc, saved_realloc, counting_free);
+  mpfr_bytes_free (&bytes);
+  mp_set_memory_functions (saved_alloc, saved_realloc, saved_free);
+  if (count_free != 0)
+    {
+      printf ("mpfr_bytes_free should not free a null pointer\n");
+      exit (1);
+    }
+
+  mpfr_digest_ctx_clear (&ctx);
+  mpfr_clear (x);
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -540,6 +680,12 @@ main (int argc, char *argv[])
   /* This test calculate the hash of the number pi with a user defined hash
      function, i.e. djb2 */
   test_custom_hash_function ();
+
+  /* all the memory allocated by mpfr_hash should use the GMP allocator  */
+  test_allocator ();
+
+  /* allocation failures should be properly handled */
+  test_allocation_failure ();
 
   tests_end_mpfr ();
   return 0;
