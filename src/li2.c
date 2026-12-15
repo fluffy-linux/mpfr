@@ -23,7 +23,7 @@ If not, see <https://www.gnu.org/licenses/>. */
 #include "mpfr-impl.h"
 
 /* Compute the alternating series
-   s = S(z) = \sum_{k=0}^infty B_{2k} (z))^{2k+1} / (2k+1)!
+   s = S(z) = \sum_{k=0}^infty B_{2k}(z)^{2k+1} / (2k+1)!
    with 0 < z <= log(2) to the precision of s rounded in the direction
    rnd_mode.
    Return the maximum index of the truncature which is useful
