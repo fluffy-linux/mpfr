@@ -3864,22 +3864,32 @@ This file is normally selected from the processor type.
 @deftypefun int mpfr_unique_bytes (const mpfr_t @var{x}, mpfr_bytes_t *@var{bytes})
 Store in @var{bytes} a unique representation of the MPFR number @var{x}.
 A unique representation is a byte sequence maintaining the consistency with
-@code{mpfr_cmp3}, meaning that if two numbers are considered equal
-by @code{mpfr_cmp3}, they will have the same unique byte representation.
+@code{mpfr_cmp}, meaning that if two numbers other than NaN are considered
+equal by @code{mpfr_cmp}, they will have the same unique byte representation.
 Notably, +0.0 and -0.0 have the same unique byte representation.
+NaN is a special case: @code{mpfr_cmp} returns zero when one of its operands
+is NaN (@pxref{Comparison Functions}), but the unique byte representation
+of NaN is different from the one of any other number. All NaNs have the
+same unique byte representation (their sign is ignored).
 If you are looking for an exact byte representation of the number,
 please refer to @code{mpfr_fpif_export_mem}.
 Return 1 if successful, and a 0 if an error occurred.
 
 Note: The pointer @var{bytes} must be a valid address to a variable of type
 @code{mpfr_bytes_t}. The function allocates a buffer large enough to hold
-the unique representation of @var{x} and store it in @code{bytes->content}.
+the unique representation of @var{x}, using the allocation function
+(@pxref{Memory Handling}), and store it in @code{bytes->content}.
 The size of this buffer (in bytes) is stored in @code{bytes->len}.
+This buffer must be freed with @code{mpfr_bytes_free}.
 @end deftypefun
 
 @deftypefun void mpfr_bytes_free (mpfr_bytes_t *@var{bytes})
-Free the buffer allocated by @code{mpfr_unique_bytes} and set
+Free the buffer allocated by @code{mpfr_unique_bytes} using the
+unallocation function (@pxref{Memory Handling}), and set
 @code{bytes->content} to a null pointer and @code{bytes->len} to 0.
+The block is assumed to be @code{bytes->len} bytes, thus @code{bytes->len}
+must not have been modified since the call to @code{mpfr_unique_bytes}.
+If @code{bytes->content} is a null pointer, nothing is freed.
 
 Note: The ownership of @var{bytes} itself is kept by the user.
 @end deftypefun
@@ -3900,12 +3910,15 @@ mpfr_digest_ctx_clear (&ctx);
 @end example
 Return 0 if an error occurred while computing the digest.
 
-Note: This function maintains the consistency with
-@code{mpfr_cmp3}, meaning that if two numbers are considered equal by
-@code{mpfr_cmp3}, they should have the same hash digest. Notably,
-+0.0 and -0.0 have the same digest.
-For more details on the way the hash digest is computed, see the document
-``The MPFR library: algorithms and proofs''.
+Note: This function maintains the consistency with @code{mpfr_cmp}, meaning
+that if two numbers other than NaN are considered equal by @code{mpfr_cmp},
+they will have the same hash digest. Notably, +0.0 and -0.0 have the same
+digest. As for @code{mpfr_unique_bytes}, NaN is a special case: all NaNs have
+the same digest, but even though @code{mpfr_cmp} returns zero when one of its
+operands is NaN, the digest of NaN is computed from a unique byte
+representation that differs from the one of any other number. For more details
+on the way the hash digest is computed, see the document ``The MPFR library:
+algorithms and proofs''.
 @end deftypefun
 
 @deftypefun mpfr_digest_ctx_t mpfr_digest_init (mpfr_digest_t @var{basis}, size_t @var{digest_size}, hash_update_fn_t @var{update_fn}, hash_final_fn_t @var{final_fn})
@@ -3947,10 +3960,10 @@ Update the digest context @var{ctx} with the data of the MPFR number
 using @code{mpfr_unique_bytes} before being used in the update function.
 Return 1 if successful, and 0 if an error occurred.
 
-Note: This function maintains the consistency with
-@code{mpfr_cmp3}, meaning that if two numbers are considered equal by
-@code{mpfr_cmp3}, they should have the same hash digest. Notably,
-+0.0 and -0.0 have the same digest.
+Note: This function maintains the consistency with @code{mpfr_cmp}, meaning
+that if two numbers other than NaN are considered equal by @code{mpfr_cmp},
+they will have the same hash digest. Notably, +0.0 and -0.0 have the same
+digest.
 @end deftypefun
 
 @deftypefun int mpfr_digest_final (const mpfr_digest_ctx_t @var{ctx}, mpfr_digest_t *@var{digest})
@@ -4690,6 +4703,8 @@ that were added after MPFR@tie{}2.2, and in which MPFR version.
 
 @item @code{mpfr_buildopt_tune_case} in MPFR@tie{}3.1.
 
+@item @code{mpfr_bytes_free} in MPFR@tie{}4.3.
+
 @item @code{mpfr_clear_divby0} in MPFR@tie{}3.1
 (new divide-by-zero exception).
 
@@ -4718,6 +4733,20 @@ Thus code that needs to work with both MPFR@tie{}2.x and MPFR@tie{}3.x should
 use @code{mpfr_custom_get_mantissa}.
 
 @item @code{mpfr_d_div} and @code{mpfr_d_sub} in MPFR@tie{}2.4.
+
+@item @code{mpfr_digest_init} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_ctx_clear} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_ctx_get_hash} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_ctx_set_hash} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_final} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_update} in MPFR@tie{}4.3.
+
+@item @code{mpfr_digest_update_m} in MPFR@tie{}4.3.
 
 @item @code{mpfr_digamma} in MPFR@tie{}3.0.
 
@@ -4787,29 +4816,12 @@ use @code{mpfr_get_z_exp}.
 
 @item @code{mpfr_grandom} in MPFR@tie{}3.1.
 
-@item @code{mpfr_unique_bytes} in MPFR@tie{}4.3.
-
-@item @code{mpfr_bytes_free} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_init} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_update} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_update_m} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_final} in MPFR@tie{}4.3.
+@item @code{mpfr_hash32} in MPFR@tie{}4.3.
 
 @item @code{mpfr_hash32_update} in MPFR@tie{}4.3.
 
 @item @code{mpfr_hash32_final} in MPFR@tie{}4.3.
 
-@item @code{mpfr_digest_ctx_clear} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_ctx_get_hash} in MPFR@tie{}4.3.
-
-@item @code{mpfr_digest_ctx_set_hash} in MPFR@tie{}4.3.
-
-@item @code{mpfr_hash32} in MPFR@tie{}4.3.
 @item @code{mpfr_hermite} in MPFR@tie{}4.3.
 
 @item @code{mpfr_j0}, @code{mpfr_j1} and @code{mpfr_jn} in MPFR@tie{}2.3.
@@ -4888,6 +4900,8 @@ use @code{mpfr_get_z_exp}.
 @item @code{mpfr_tanpi} and @code{mpfr_tanu} in MPFR@tie{}4.2.
 
 @item @code{mpfr_total_order_p} in MPFR@tie{}4.1.
+
+@item @code{mpfr_unique_bytes} in MPFR@tie{}4.3.
 
 @item @code{mpfr_urandom} in MPFR@tie{}3.0.
 
