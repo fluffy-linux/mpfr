@@ -841,6 +841,13 @@ if any). There does not seem to be an easy way to detect them; perhaps
 GCC will do that:
   https://gcc.gnu.org/bugzilla/show_bug.cgi?id=51437
 
+Avoid the used of identifiers that may be added in future ISO C standards,
+as documented in 7.xx "Future library directions" of the C standard. Thus,
+in particular, avoid macros that begin with "E", "PRI", "SIG" or "SCN".
+This is simplified and incomplete; check the context (for instance, we
+already use SIGN, but it will probably never match a signal name, as
+being too short).
+
 Check C++ reserved keywords, e.g. from
 
   https://en.cppreference.com/w/cpp/keyword
