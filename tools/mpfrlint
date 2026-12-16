@@ -331,6 +331,13 @@ err-if-output -t "ASSERT / ASSERT_ALWAYS" \
 err-if-output -t "Use MPFR_TMP_LIMBS_ALLOC" \
   grep 'MPFR_TMP_ALLOC.*\(BYTES_PER_MP_LIMB\|sizeof.*mp_limb_t\)' src/*.c
 
+# Do not use malloc/calloc/realloc/free.
+# In src, use mpfr_allocate_func, etc.
+# In tests, use tests_allocate, etc. (except in particular cases).
+grep -E '[^a-z_]((m|c|re)alloc|free) *\([^)]' $srctests | \
+  err-if-output --msg="Do not use malloc/realloc/free." -t "alloc" \
+    grep -Ev '^tests/(memory|talloc-cache).c:'
+
 # Use simple mp_limb_t constants: MPFR_LIMB_ZERO, MPFR_LIMB_ONE, etc.
 grep '(mp_limb_t) *-\?[01][^0-9]' $srctests | grep -v '#define MPFR_LIMB_' | \
   grep -v 'MPFR_ASSERTN *(MPFR_MANT.*== *(mp_limb_t)' | \
@@ -524,9 +531,6 @@ grep 'gmp_printf *(' tests/*.c | \
 
 grep __gmp_ tests/*.c | \
   err-if-output -t "__gmp_" grep -v 'is that __gmp_replacement_vsnprintf'
-
-grep -E '[^a-z_](m|re)alloc *\(' tests/*.c | \
-  err-if-output -t "alloc" grep -Ev '^tests/(memory|talloc-cache).c:'
 
 # In function prototypes, "..." must be used instead of "@dots{}".
 # This is important for HTML generation, as with GNU Texinfo 7.1,
